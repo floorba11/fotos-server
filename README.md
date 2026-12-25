@@ -19,6 +19,7 @@ Internet → Caddy (Portal, ~/unihockey) ─┬─ liveticker-Domain → web
 | `album-sync.py` | legt pro Ordner der Bibliothek ein Album an und trägt neue Fotos nach (Dienst `album-sync`) |
 | `deploy.sh` | startet Immich und trägt die Domain beim Caddy des Portals ein |
 | `.github/workflows/deploy.yml` | kopiert die Dateien per SSH auf den Server und ruft `deploy.sh` auf |
+| `.github/workflows/ueberwachung.yml` | prüft alle 15 Minuten von GitHub aus und meldet Probleme per Mail (`ueberwachung.py`, `server-status.sh`) |
 
 ## Auf dem gleichen Server wie der Liveticker
 
@@ -74,6 +75,27 @@ Das Löschen eines Albums in Immich ist gefahrlos: Beim nächsten Lauf wird es n
 2. Immich scannt die Bibliothek, erstellt Vorschauen und erkennt Gesichter. Das dauert bei hunderten Fotos auf 4 vCPUs
    eine Weile (Machine Learning läuft auf der CPU).
 3. Einmalig pro Spieler: unter *Personen* dem Gesicht den Namen geben. Neue Fotos ordnet Immich danach selbst zu.
+
+## Mail bei Problemen
+
+GitHub Actions prüft alle 15 Minuten von aussen (GitHub startet Zeitpläne manchmal verspätet). Auf dem Server läuft dafür
+nichts, darum kommt die Mail auch bei einem Totalausfall. Gemeldet wird:
+
+| Problem | Grenze |
+|---|---|
+| Server nicht erreichbar | drei Versuche per SSH, je eine Minute Pause |
+| Foto-Webseite nicht erreichbar | drei Versuche; die Startseite muss mindestens ein Album zeigen |
+| Speicher knapp | Server-Disk ab 85 %, Storage Box ab 90 % oder nicht eingehängt |
+| Immich-Sicherung fehlt | neuster Dump in `library/backups` älter als 30 Stunden |
+
+Pro Problem öffnet die Überwachung ein Issue in diesem Repo, und GitHub schickt es als Mail. Ist das Problem behoben,
+schliesst sie das Issue, und es kommt eine zweite Mail. Dazwischen bleibt es ruhig.
+
+- Die Mail geht an die Adresse unter *GitHub → Settings → Notifications*; dort muss bei „Participating, @mentions and
+  custom" *Email* eingeschaltet sein.
+- Testmail: *Actions → Überwachung → Run workflow → „Nur eine Testmail schicken"*.
+- Das Repo ist öffentlich, die Issues also auch. Sie nennen darum weder Domain noch IP-Adresse.
+- Grenzen anpassen: oben in `ueberwachung.py`. Tests: `python3 -m unittest`.
 
 ## Wichtig zu wissen
 
