@@ -1,0 +1,72 @@
+# Schaut alle 15 Minuten von aussen nach, ob Website, Server, Speicher und Immich-Sicherung in Ordnung sind.
+# Bei einem Problem öffnet ueberwachung.py ein Issue, GitHub schickt die Mail. Bricht die Überwachung selbst ab,
+# schickt GitHub die übliche Mail zum fehlgeschlagenen Lauf.
+# Testmail: Actions → Überwachung → Run workflow → "Nur eine Testmail schicken" ankreuzen.
+name: Überwachung
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      testmail:
+        description: Nur eine Testmail schicken
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: write # nur für den letzten Schritt
+
+concurrency:
+  group: ueberwachung
+  cancel-in-progress: false
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Testmail
+        if: inputs.testmail
+        run: python3 ueberwachung.py --testmail
+
+      - name: SSH-Zugang vorbereiten
+        if: ${{ !inputs.testmail }}
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          if printf '%s' "$VM_SSH_KEY" | grep -q -- '-----BEGIN'; then
+            printf '%s\n' "$VM_SSH_KEY" | tr -d '\r' | sed 's/[[:space:]]*$//' | grep -v '^$' > ~/.ssh/id_vm
+          else
+            printf '%s' "$VM_SSH_KEY" | tr -d '[:space:]' | base64 -d > ~/.ssh/id_vm
+          fi
+          chmod 600 ~/.ssh/id_vm
+          cat >> ~/.ssh/config <<EOT
+          Host vm
+            HostName $VM_HOST
+            User $VM_USER
+            IdentityFile ~/.ssh/id_vm
+            StrictHostKeyChecking accept-new
+            BatchMode yes
+            ConnectTimeout 20
+          EOT
+
+      - name: Prüfen und melden
+        if: ${{ !inputs.testmail }}
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+        run: python3 ueberwachung.py
+
+      # In öffentlichen Repos schaltet GitHub Zeitpläne nach 60 Tagen ohne Aktivität ab. Erneutes Einschalten setzt die Frist zurück.
+      - name: Zeitplan aktiv halten
+        if: always()
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/ueberwachung.yml/enable" || echo "::warning::Zeitplan liess sich nicht verlängern"
